@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UP更新提醒</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3a6 6 0 0 1 6 6v3.5l1.7 3a1 1 0 0 1-.9 1.5H5.2a1 1 0 0 1-.9-1.5l1.7-3V9a6 6 0 0 1 6-6z' fill='%23fb7299'/%3E%3Cpath d='M10 19.5a2 2 0 0 0 4 0' stroke='%23fb7299' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#0b0c0f; --card:#13161b; --card2:#181c22; --line:rgba(255,255,255,.07);
+    --line2:rgba(255,255,255,.13); --txt:#eef1f5; --sub:#9aa3af; --sub2:#6d7683;
+    --pink:#fb7299; --ok:#34d399; --warn:#fbbf24;
+  }
+  *{box-sizing:border-box;-webkit-font-smoothing:antialiased}
+  html,body{margin:0;background:var(--bg);color:var(--txt);height:100%;overflow:hidden;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+  button{font-family:inherit}
+  ::-webkit-scrollbar{width:8px}
+  ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.10);border-radius:8px}
+  ::-webkit-scrollbar-track{background:transparent}
+
+  .app{display:flex;flex-direction:column;height:100vh}
+  .head{flex:0 0 auto;padding:14px 16px 12px;border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,rgba(251,114,153,.07),transparent)}
+  .hrow{display:flex;align-items:center;gap:9px}
+  .bell{position:relative;width:34px;height:34px;border-radius:11px;display:grid;place-items:center;
+    background:linear-gradient(145deg,#fb7299,#e05b82);box-shadow:0 6px 16px rgba(251,114,153,.24);flex:0 0 auto}
+  .bell svg{width:17px;height:17px}
+  .bell.ring{animation:ring .8s ease}
+  @keyframes ring{0%,100%{transform:rotate(0)}18%{transform:rotate(14deg)}36%{transform:rotate(-12deg)}54%{transform:rotate(9deg)}72%{transform:rotate(-6deg)}}
+  .ht{flex:1;min-width:0}
+  .ht b{font-size:14.5px;font-weight:650;display:block;letter-spacing:.2px}
+  .ht span{font-size:10.5px;color:var(--sub2);display:block;margin-top:2px;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .hbtn{border:1px solid var(--line2);background:var(--card2);color:var(--sub);font-size:11.5px;
+    padding:6px 11px;border-radius:9px;cursor:pointer;transition:.15s;white-space:nowrap}
+  .hbtn:hover{color:var(--txt);background:#20252d}
+  .hbtn:disabled{opacity:.5;cursor:default}
+
+  .unreadbar{flex:0 0 auto;display:none;align-items:center;gap:9px;margin:11px 14px 0;
+    padding:9px 12px;border-radius:12px;cursor:pointer;transition:.18s;
+    background:rgba(251,114,153,.13);border:1px solid rgba(251,114,153,.35)}
+  .unreadbar.on{display:flex}
+  .unreadbar:hover{background:rgba(251,114,153,.19)}
+  .unreadbar i{width:7px;height:7px;border-radius:9px;background:var(--pink);flex:0 0 auto;
+    animation:blink 1.2s infinite}
+  @keyframes blink{50%{opacity:.25}}
+  .unreadbar span{font-size:12px;color:#ffd9e5;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+  .list{flex:1;overflow-y:auto;padding:10px 12px 14px}
+  .sect{font-size:10.5px;color:var(--sub2);margin:10px 4px 7px;display:flex;gap:7px;align-items:center}
+  .sect i{width:5px;height:5px;border-radius:9px;background:var(--pink);display:block}
+
+  .ev{display:flex;gap:10px;padding:8px;border-radius:12px;cursor:pointer;transition:.15s;
+    border:1px solid transparent}
+  .ev:hover{background:var(--card);border-color:var(--line)}
+  .ev.fresh{background:rgba(251,114,153,.10);border-color:rgba(251,114,153,.3)}
+  .ev .th{width:98px;flex:0 0 auto;aspect-ratio:16/10;border-radius:8px;overflow:hidden;
+    background:#191d24;position:relative}
+  .ev .th img{width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:.3s}
+  .ev .th img.ok{opacity:1}
+  .ev .th .dur{position:absolute;right:4px;bottom:4px;background:rgba(0,0,0,.72);font-size:10px;
+    padding:1px 5px;border-radius:5px}
+  .ev .in{flex:1;min-width:0}
+  .ev .tt{font-size:12.3px;line-height:1.45;color:#e7ebf0;display:-webkit-box;-webkit-line-clamp:2;
+    -webkit-box-orient:vertical;overflow:hidden}
+  .ev .who{display:flex;align-items:center;gap:5px;margin-top:5px;font-size:10.5px;color:var(--sub2);
+    overflow:hidden}
+  .ev .who img{width:15px;height:15px;border-radius:99px;object-fit:cover;flex:0 0 auto}
+  .ev .who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ev .badge{flex:0 0 auto;background:var(--pink);color:#fff;font-size:10px;font-weight:650;
+    padding:2px 7px;border-radius:99px;align-self:flex-start;animation:pop .3s ease}
+  @keyframes pop{from{transform:scale(.4);opacity:0}}
+  .ago{color:var(--sub2)}
+
+  .up{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:11px;transition:.14s}
+  .up:hover{background:var(--card)}
+  .up img{width:30px;height:30px;border-radius:99px;object-fit:cover;background:#1a1e25;flex:0 0 auto}
+  .up .un{flex:1;min-width:0}
+  .up .un b{font-size:12.3px;font-weight:550;display:block;overflow:hidden;text-overflow:ellipsis;
+    white-space:nowrap}
+  .up .un span{font-size:10.5px;color:var(--sub2);display:block;margin-top:2px;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap}
+  .dot{width:8px;height:8px;border-radius:9px;background:var(--pink);flex:0 0 auto;
+    box-shadow:0 0 0 3px rgba(251,114,153,.18);animation:blink 1.2s infinite}
+  .pin{border:none;background:none;color:var(--sub2);cursor:pointer;font-size:13px;padding:4px 6px;
+    border-radius:7px;flex:0 0 auto;transition:.14s}
+  .pin:hover{background:rgba(255,255,255,.08);color:var(--txt)}
+  .pin.on{color:var(--warn)}
+  .x{border:none;background:none;color:var(--sub2);cursor:pointer;font-size:15px;padding:2px 7px;
+    border-radius:7px;flex:0 0 auto;transition:.14s;visibility:hidden}
+  .up:hover .x,.ev:hover .x{visibility:visible}
+  .x:hover{background:rgba(248,113,113,.16);color:var(--bad)}
+
+  .foot{flex:0 0 auto;padding:9px 16px;border-top:1px solid var(--line);font-size:10.5px;
+    color:var(--sub2);display:flex;align-items:center;gap:8px}
+  .foot .sp{flex:1}
+  .foot b{color:var(--sub);font-weight:550}
+
+  .empty{text-align:center;color:var(--sub2);font-size:12px;padding:52px 18px;line-height:2}
+  .empty b{color:var(--sub)}
+
+  /* 设置浮层 */
+  .mask{position:fixed;inset:0;background:rgba(4,5,7,.6);z-index:40;display:grid;place-items:center;
+    opacity:0;pointer-events:none;transition:.2s}
+  .mask.on{opacity:1;pointer-events:auto}
+  .sheet{width:calc(100% - 44px);max-width:330px;background:var(--card);border:1px solid var(--line2);
+    border-radius:16px;padding:17px 18px;transform:translateY(8px);transition:.2s}
+  .mask.on .sheet{transform:none}
+  .sheet h3{margin:0 0 14px;font-size:14px;font-weight:650}
+  .frow{margin-bottom:14px}
+  .frow label{font-size:11.5px;color:var(--sub);display:block;margin-bottom:7px}
+  .frow .sel{display:flex;gap:6px;flex-wrap:wrap}
+  .frow .sel button{border:1px solid var(--line2);background:var(--card2);color:var(--sub);
+    font-size:11.5px;padding:6px 11px;border-radius:8px;cursor:pointer;transition:.14s}
+  .frow .sel button.on{background:rgba(251,114,153,.16);border-color:rgba(251,114,153,.45);color:#fff}
+  .sw{display:flex;align-items:center;gap:9px;font-size:12.3px;color:var(--txt);cursor:pointer;
+    padding:4px 0}
+  .sw i{width:34px;height:20px;border-radius:99px;background:#2a2f38;position:relative;transition:.18s;
+    flex:0 0 auto}
+  .sw i::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:99px;
+    background:#fff;transition:.18s}
+  .sw.on i{background:var(--pink)}
+  .sw.on i::after{left:16px}
+  .addrow{display:flex;gap:7px;margin-top:4px}
+  .addrow input{flex:1;background:#0b0d11;border:1px solid var(--line2);color:var(--txt);
+    border-radius:9px;padding:8px 11px;font-size:12.3px;outline:none;font-family:inherit}
+  .addrow input:focus{border-color:rgba(251,114,153,.5)}
+  .sheet .foot2{display:flex;gap:8px;margin-top:16px}
+  .sheet .foot2 .btn{flex:1;border:1px solid var(--line2);background:var(--card2);color:var(--txt);
+    font-size:12.5px;padding:9px;border-radius:10px;cursor:pointer}
+  .sheet .foot2 .btn.pri{background:linear-gradient(145deg,#fb7299,#ec5f88);border:none;font-weight:600}
+
+  .toast{position:fixed;left:50%;bottom:30px;transform:translate(-50%,12px);z-index:90;
+    background:rgba(24,27,33,.97);border:1px solid var(--line2);color:#f0f3f7;font-size:12px;
+    padding:10px 16px;border-radius:11px;box-shadow:0 14px 38px rgba(0,0,0,.6);opacity:0;
+    transition:.22s;pointer-events:none;max-width:86vw;text-align:center;line-height:1.55}
+  .toast.on{opacity:1;transform:translate(-50%,0)}
+
+  @media(max-width:420px){
+    .ev .th{width:82px}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="head">
+    <div class="hrow">
+      <div class="bell" id="bell">
+        <svg viewBox="0 0 24 24" fill="#fff"><path d="M12 3a6 6 0 0 1 6 6v3.5l1.7 3a1 1 0 0 1-.9 1.5H5.2a1 1 0 0 1-.9-1.5l1.7-3V9a6 6 0 0 1 6-6z"/><path d="M10 19.5a2 2 0 0 0 4 0" stroke="#e05b82" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+      </div>
+      <div class="ht">
+        <b>UP 更新提醒</b>
+        <span id="status">启动中…</span>
+      </div>
+      <button class="hbtn" id="bSync" title="重新拉一遍关注列表">同步关注</button>
+      <button class="hbtn" id="bNow">刷新</button>
+      <button class="hbtn" id="bSet">设置</button>
+    </div>
+  </div>
+
+  <div class="unreadbar" id="ubar">
+    <i></i><span id="ubarTxt">有新视频</span>
+    <button class="x" id="ubRead" title="全部已读" style="visibility:visible">✕</button>
+  </div>
+
+  <div class="list" id="list"></div>
+
+  <div class="foot">
+    <span>监视 <b id="cUps">0</b> 个 UP</span>
+    <span class="sp"></span>
+    <span id="cNext">—</span>
+  </div>
+</div>
+
+<div class="mask" id="mask">
+  <div class="sheet">
+    <h3>挂件设置</h3>
+    <div class="frow">
+      <label>检查间隔</label>
+      <div class="sel" id="selIv">
+        <button data-v="60">1 分钟</button>
+        <button data-v="120" class="on">2 分钟</button>
+        <button data-v="300">5 分钟</button>
+        <button data-v="600">10 分钟</button>
+      </div>
+    </div>
+    <div class="frow">
+      <label>每轮抽查 <span style="color:var(--sub2)">（UP 多时轮流查，特别关注例外）</span></label>
+      <div class="sel" id="selRo">
+        <button data-v="50">50</button>
+        <button data-v="100" class="on">100</button>
+        <button data-v="200">200</button>
+      </div>
+    </div>
+    <div class="frow">
+      <div class="sw on" id="swSound"><i></i>新视频提示音</div>
+      <div class="sw on" id="swNotif" style="margin-top:6px"><i></i>系统通知（点击直达播放）</div>
+    </div>
+    <div class="frow">
+      <label>手动添加 UP（UID，设为特别关注）</label>
+      <div class="addrow">
+        <input type="text" id="inMid" placeholder="例如 946974">
+        <button class="hbtn" id="bAdd" style="padding:8px 13px">添加</button>
+      </div>
+    </div>
+    <div class="foot2">
+      <button class="btn" id="bClose">关闭</button>
+      <button class="btn pri" id="bSave">保存</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+var $ = function(s){ return document.querySelector(s); };
+var CFG = {
+  sound: localStorage.getItem("w_sound") !== "0",
+  notif: localStorage.getItem("w_notif") !== "0",
+  read: JSON.parse(localStorage.getItem("w_read") || "{}"),
+  notified: JSON.parse(localStorage.getItem("w_notified") || "{}")
+};
+var LAST_TS = 0;
+
+function toast(m){
+  var t = $("#toast"); t.textContent = m; t.classList.add("on");
+  clearTimeout(t._t); t._t = setTimeout(function(){ t.classList.remove("on"); }, 2400);
+}
+function esc(s){
+  return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c];
+  });
+}
+function fmtNum(n){
+  n = Number(n) || 0;
+  if (n >= 100000000) return (n/100000000).toFixed(1).replace(/\.0$/,"") + "亿";
+  if (n >= 10000) return (n/10000).toFixed(1).replace(/\.0$/,"") + "万";
+  return String(n);
+}
+function fmtDur(s){
+  s = Math.max(0, Math.round(Number(s) || 0));
+  var m = Math.floor(s/60), x = s%60;
+  return m + ":" + String(x).padStart(2,"0");
+}
+function ago(ts){
+  var d = Date.now()/1000 - (Number(ts) || 0);
+  if (d < 90) return "刚刚";
+  if (d < 3600) return Math.round(d/60) + " 分钟前";
+  if (d < 86400) return Math.round(d/3600) + " 小时前";
+  if (d < 86400*30) return Math.round(d/86400) + " 天前";
+  return Math.round(d/86400/30) + " 个月前";
+}
+function imgU(u){ return "/api/img?u=" + encodeURIComponent(u || ""); }
+
+async function api(path, opt){
+  var r = await fetch(path, opt || {});
+  var j = await r.json();
+  if (j && j.ok === false) throw new Error(j.error || "请求失败");
+  return j;
+}
+
+/* ── 提示音（Web Audio，无外部资源） ── */
+function chime(){
+  if (!CFG.sound) return;
+  try {
+    var ac = chime.ctx || (chime.ctx = new (window.AudioContext || window.webkitAudioContext)());
+    var t = ac.currentTime;
+    [[880, 0], [1174.7, 0.14]].forEach(function(p){
+      var o = ac.createOscillator(), g = ac.createGain();
+      o.type = "sine"; o.frequency.value = p[0];
+      g.gain.setValueAtTime(0.0001, t + p[1]);
+      g.gain.exponentialRampToValueAtTime(0.16, t + p[1] + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + p[1] + 0.5);
+      o.connect(g); g.connect(ac.destination);
+      o.start(t + p[1]); o.stop(t + p[1] + 0.55);
+    });
+  } catch(e){}
+}
+
+/* ── 系统通知 ── */
+function sysNotify(ev){
+  if (!CFG.notif || !("Notification" in window) || Notification.permission !== "granted") return;
+  if (CFG.notified[ev.bvid]) return;
+  CFG.notified[ev.bvid] = 1;
+  var keys = Object.keys(CFG.notified);
+  if (keys.length > 400){ keys.sort(); keys.slice(0, 100).forEach(function(k){ delete CFG.notified[k]; }); }
+  localStorage.setItem("w_notified", JSON.stringify(CFG.notified));
+  var url = location.origin + "/client.html?bv=" + ev.bvid;
+  try {
+    var n = new Notification("「" + (ev.author || "UP") + "」更新了", {
+      body: ev.title + "\n" + ago(ev.pub),
+      icon: ev.face ? imgU(ev.face) : undefined,
+      tag: ev.bvid
+    });
+    n.onclick = function(){ try{ window.focus(); }catch(e){} window.open(url, "_blank"); try{ n.close(); }catch(e){} };
+  } catch(e){}
+}
+
+function unreadEvents(st){
+  return (st.events || []).filter(function(e){ return !CFG.read[e.bvid]; });
+}
+
+/* ── 渲染 ── */
+function render(st){
+  $("#cUps").textContent = st.count;
+  var wait = st.next_check - Date.now()/1000;
+  $("#cNext").textContent = wait > 0 ? "下轮检查 " + Math.ceil(wait) + "s 后" : "检查中…";
+  var ups = st.ups || {};
+  var checked = Object.keys(ups).filter(function(m){ return ups[m].last_check; }).length;
+  var syncing = st.follow_sync ? "" : " · 关注列表还没同步完";
+  $("#status").textContent = "监视 " + st.count + " 个 UP · 已查 " + checked + " 个" + syncing;
+
+  var evs = st.events || [];
+  var unread = unreadEvents(st);
+  var ub = $("#ubar");
+  if (unread.length){
+    ub.classList.add("on");
+    $("#ubarTxt").textContent = unread.length + " 条新视频：" + unread[0].title;
+  } else ub.classList.remove("on");
+
+  var html = "";
+  if (unread.length){
+    html += '<div class="sect"><i></i>最新更新</div>' + unread.slice(0, 12).map(evHTML).join("");
+  }
+  var rows = Object.keys(ups).map(function(m){
+    var u = ups[m]; u.mid = m; return u;
+  }).filter(function(u){ return u.name; });
+  rows.sort(function(a, b){
+    var an = a.new || 0, bn = b.new || 0;
+    if (an !== bn) return bn - an;
+    return (b.last_pub || 0) - (a.last_pub || 0);
+  });
+  if (rows.length){
+    html += '<div class="sect"><i></i>关注列表</div>' + rows.slice(0, 200).map(upHTML).join("");
+  }
+  if (!html){
+    html = '<div class="empty">还没有监视名单<br><b>等「同步关注」完成</b>，或者在设置里手动加 UID<br>' +
+      (st.login ? "" : "⚠️ 没检测到登录 Cookie，去工具箱设置里填一下才能同步关注") + '</div>';
+  }
+  $("#list").innerHTML = html;
+  $("#list").querySelectorAll("img[data-src]").forEach(function(im){
+    if (im.dataset.done) return;
+    im.dataset.done = "1";
+    im.src = im.dataset.src;
+    im.onload = function(){ im.classList.add("ok"); };
+  });
+  $("#list").querySelectorAll(".ev").forEach(function(el){
+    el.onclick = function(e){
+      if (e.target.closest(".x")) return;
+      CFG.read[el.dataset.bv] = 1;
+      localStorage.setItem("w_read", JSON.stringify(CFG.read));
+      window.open("/client.html?bv=" + el.dataset.bv, "_blank");
+      refresh(false);
+    };
+  });
+  $("#list").querySelectorAll(".up").forEach(function(el){
+    var mid = el.dataset.mid;
+    el.querySelector(".pin").onclick = function(e){
+      e.stopPropagation();
+      api("/api/watch/pin", { method: "POST", headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({ mid: mid }) }).then(function(j){
+        toast(j.pinned ? "已设为特别关注（每轮必查）" : "已取消特别关注");
+        refresh(false);
+      }).catch(function(err){ toast(err.message); });
+    };
+    el.querySelector(".x").onclick = function(e){
+      e.stopPropagation();
+      api("/api/watch/del", { method: "POST", headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({ mid: mid }) }).then(function(){ toast("已移出监视"); refresh(false); });
+    };
+    el.onclick = function(){
+      var u = ups[mid];
+      if (u && u.last_bvid){
+        CFG.read[u.last_bvid] = 1;
+        localStorage.setItem("w_read", JSON.stringify(CFG.read));
+        window.open("/client.html?bv=" + u.last_bvid, "_blank");
+      } else toast("这个 UP 还没查到投稿");
+    };
+  });
+}
+function evHTML(e){
+  return '<div class="ev fresh" data-bv="' + esc(e.bvid) + '">' +
+    '<div class="th"><img loading="lazy" data-src="' + esc(imgU(e.pic)) + '" alt="">' +
+    '<span class="dur">' + fmtDur(e.dur) + '</span></div>' +
+    '<div class="in"><div class="tt">' + esc(e.title) + '</div>' +
+    '<div class="who">' + (e.face ? '<img data-src="' + esc(imgU(e.face)) + '" alt="">' : '') +
+    '<span>' + esc(e.author) + '</span>·<span class="ago">' + ago(e.pub) + '</span></div></div>' +
+    '<span class="badge">新</span></div>';
+}
+function upHTML(u){
+  var isPin = (PINSET || []).indexOf(u.mid) >= 0;
+  return '<div class="up" data-mid="' + esc(u.mid) + '">' +
+    '<img loading="lazy" data-src="' + esc(imgU(u.face)) + '" alt="">' +
+    '<div class="un"><b>' + esc(u.name) + '</b>' +
+    '<span>' + (u.last_title ? esc(u.last_title) : "还没查到投稿") +
+    (u.last_pub ? " · " + ago(u.last_pub) : "") + '</span></div>' +
+    (u.new ? '<span class="dot"></span>' : '') +
+    '<button class="pin' + (isPin ? " on" : "") + '" title="特别关注">' + "★" + '</button>' +
+    '<button class="x" title="移出监视">✕</button></div>';
+}
+var PINSET = [];
+
+async function refresh(sound){
+  try {
+    var st = await api("/api/watch");
+    PINSET = st.pinned || [];
+    render(st);
+    var unread = unreadEvents(st);
+    var fresh = unread.filter(function(e){ return e.ts > LAST_TS && !CFG.notified[e.bvid]; });
+    if (fresh.length){
+      chime();
+      $("#bell").classList.add("ring");
+      setTimeout(function(){ $("#bell").classList.remove("ring"); }, 900);
+      fresh.forEach(sysNotify);
+      document.title = "(" + unread.length + ") UP更新提醒";
+    } else {
+      document.title = unread.length ? "(" + unread.length + ") UP更新提醒" : "UP更新提醒";
+    }
+    LAST_TS = Math.max(LAST_TS, (st.events || []).length ? st.events[0].ts : 0);
+  } catch(e){
+    $("#status").textContent = "连接失败：" + e.message;
+  }
+}
+
+/* ── 设置面板 ── */
+function openSet(){
+  $("#mask").classList.add("on");
+  $("#selIv").querySelectorAll("button").forEach(function(b){
+    b.classList.toggle("on", Number(b.dataset.v) === IV);
+  });
+  $("#selRo").querySelectorAll("button").forEach(function(b){
+    b.classList.toggle("on", Number(b.dataset.v) === RO);
+  });
+}
+var IV = 120, RO = 100;
+function refreshCfg(st){
+  IV = st.interval || 120;
+  RO = st.rotate || 100;
+}
+$("#bSet").onclick = openSet;
+$("#bClose").onclick = function(){ $("#mask").classList.remove("on"); };
+$("#mask").addEventListener("click", function(e){ if (e.target === this) this.classList.remove("on"); });
+$("#selIv").onclick = function(e){
+  var b = e.target.closest("button"); if (!b) return;
+  this.querySelectorAll("button").forEach(function(x){ x.classList.toggle("on", x === b); });
+};
+$("#selRo").onclick = function(e){
+  var b = e.target.closest("button"); if (!b) return;
+  this.querySelectorAll("button").forEach(function(x){ x.classList.toggle("on", x === b); });
+};
+$("#swSound").onclick = function(){ this.classList.toggle("on"); if (this.classList.contains("on")) chime(); };
+$("#swNotif").onclick = function(){
+  this.classList.toggle("on");
+  if (this.classList.contains("on") && "Notification" in window && Notification.permission === "default"){
+    Notification.requestPermission().then(function(p){
+      if (p !== "granted"){ $("#swNotif").classList.remove("on"); toast("浏览器没给通知权限"); }
+      else toast("通知已开启，点通知直达播放页");
+    });
+  }
+};
+$("#bSave").onclick = function(){
+  var iv = Number($("#selIv .on").dataset.v);
+  var ro = Number($("#selRo .on").dataset.v);
+  CFG.sound = $("#swSound").classList.contains("on");
+  CFG.notif = $("#swNotif").classList.contains("on");
+  localStorage.setItem("w_sound", CFG.sound ? "1" : "0");
+  localStorage.setItem("w_notif", CFG.notif ? "1" : "0");
+  api("/api/watch/config", { method: "POST", headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({ interval: iv, rotate: ro }) }).then(function(){
+    toast("设置已保存"); $("#mask").classList.remove("on"); refresh(false);
+  }).catch(function(e){ toast(e.message); });
+};
+$("#bAdd").onclick = function(){
+  var mid = $("#inMid").value.trim();
+  if (!mid) return;
+  api("/api/watch/add", { method: "POST", headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({ mid: mid }) }).then(function(j){
+    toast("已添加并设为特别关注：" + (j.name || mid));
+    $("#inMid").value = "";
+    refresh(false);
+  }).catch(function(e){ toast(e.message); });
+};
+$("#inMid").addEventListener("keydown", function(e){ if (e.key === "Enter") $("#bAdd").click(); });
+
+$("#bNow").onclick = function(){
+  this.disabled = true;
+  api("/api/watch/refresh", { method: "POST", headers: {"Content-Type":"application/json"}, body: "{}" })
+    .then(function(){ toast("已触发一轮检查"); setTimeout(refresh, 8000); })
+    .catch(function(e){ toast(e.message); })
+    .finally(function(){ $("#bNow").disabled = false; });
+};
+$("#bSync").onclick = function(){
+  this.disabled = true;
+  api("/api/watch/sync", { method: "POST", headers: {"Content-Type":"application/json"}, body: "{}" })
+    .then(function(){ toast("正在同步关注列表…"); })
+    .catch(function(e){ toast(e.message); })
+    .finally(function(){ $("#bSync").disabled = false; });
+};
+$("#ubar").onclick = function(){
+  var st = null;
+  api("/api/watch").then(function(s){
+    st = s;
+    unreadEvents(st).forEach(function(e){ CFG.read[e.bvid] = 1; });
+    localStorage.setItem("w_read", JSON.stringify(CFG.read));
+    refresh(false);
+  });
+};
+$("#ubRead").onclick = function(e){
+  e.stopPropagation();
+  api("/api/watch").then(function(s){
+    unreadEvents(s).forEach(function(x){ CFG.read[x.bvid] = 1; });
+    localStorage.setItem("w_read", JSON.stringify(CFG.read));
+    refresh(false);
+  });
+};
+
+/* 启动 */
+if ("Notification" in window && Notification.permission === "default" && CFG.notif){
+  Notification.requestPermission().catch(function(){});
+}
+api("/api/watch").then(function(st){ refreshCfg(st); refresh(false); }).catch(function(){});
+setInterval(refresh, 15000);
+</script>
+</body>
+</html>
