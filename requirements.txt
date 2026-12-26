@@ -1,0 +1,5 @@
+# 后端仅依赖 Python 标准库；此项用于本地无 ffmpeg 环境时提供合并用的二进制
+imageio-ffmpeg>=0.5.1
+
+# 如需自行打包 exe：
+# pyinstaller>=6.0
