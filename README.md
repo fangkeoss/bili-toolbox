@@ -75,7 +75,7 @@ B 站网页版下载要多开标签页、画质受限制、多集视频得一集
 
 ### 方式一：直接运行（推荐）
 
-1. 到 [Releases](https://github.com/fangkeoss/bili-toolbox/releases) 下载 `B站工具箱.exe`（约 40 MB，无需安装 Python）。
+1. 到 [Releases v1.8.0](https://github.com/fangkeoss/bili-toolbox/releases/tag/v1.8.0) 下载，或直接下载 [BiliToolbox-v1.8.0.exe（约 40 MB）](https://raw.githubusercontent.com/fangkeoss/bili-toolbox/main/dist/BiliToolbox-v1.8.0.exe)，无需安装 Python。
 2. 双击运行，会自动打开欢迎页 `http://127.0.0.1:8770`，点卡片进入对应功能。
 3. 想下 1080P 或更高清、或看充电专属内容：点右上角「设置」，贴入自己账号的 B 站 Cookie（含 `SESSDATA`），保存即可。Cookie 只存在本机 `BiliBox_data/config.json`。
 
