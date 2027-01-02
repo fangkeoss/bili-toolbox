@@ -79,6 +79,12 @@
 
   .srow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
   .srow select{width:auto;min-width:150px;padding:10px 12px;font-size:12.5px}
+  .compin{display:none;align-items:center;gap:7px}
+  .compin.on{display:inline-flex}
+  .compin input{width:78px;background:#0b0d11;border:1px solid var(--line2);color:var(--txt);
+    border-radius:10px;padding:7px 10px;font-size:12.5px;outline:none;font-family:inherit}
+  .compin input:focus{border-color:rgba(251,114,153,.55)}
+  .compin select{width:auto;min-width:62px;padding:7px 9px;font-size:12px}
 
   /* 选集面板 */
   .selbox{display:none;margin-top:12px;border:1px solid var(--line2);border-radius:14px;
@@ -293,6 +299,20 @@
           <label class="chip on" data-k="cover"><span class="bx">✓</span>封面</label>
           <label class="chip" data-k="subtitle"><span class="bx">✓</span>字幕（有才下）</label>
           <label class="chip" data-k="info"><span class="bx">✓</span>信息小票</label>
+        </div>
+        <div class="srow" style="margin-top:9px">
+          <label class="chip" id="compChip"><span class="bx">✓</span>下载后压缩到指定大小</label>
+          <span class="compin" id="compIn">
+            <input id="compVal" type="text" inputmode="decimal" value="300" aria-label="目标大小">
+            <select id="compUnit"><option value="1">MB</option><option value="1024">GB</option></select>
+            <span class="badge">画质自动决定</span>
+          </span>
+        </div>
+        <div class="srow" style="margin-top:9px">
+          <select id="destSel" style="width:auto;min-width:210px;padding:8px 10px;font-size:12px">
+            <option value="auto">自动选盘（U盘够就下U盘，否则最大剩余盘）</option>
+          </select>
+          <span style="font-size:11px;color:#63636e">大盘片不挤系统盘</span>
         </div>
         <div class="srow">
           <button class="btn primary" id="btnDl" style="flex:1">开始下载</button>
@@ -577,17 +597,26 @@
     $("#selBox").innerHTML=h;
     updateSelSum();
   }
+  function compMb(){
+    if(!$("#compChip").classList.contains("on")) return 0;
+    var v=parseFloat($("#compVal").value)*parseFloat($("#compUnit").value);
+    return (v>=1&&v<=50000)?Math.round(v):0;
+  }
+  function estFinal(){
+    var raw=estSize(), n=Math.max(1,selCount()), cm=compMb();
+    return cm?Math.min(raw, n*cm):raw;
+  }
   function syncDlBtn(){
-    var b=$("#btnDl"), sb=$("#btnSel");
+    var b=$("#btnDl"), sb=$("#btnSel"), cm=compMb();
     if(!info){ b.textContent="开始下载"; return }
     if(selGroups.length){
       var n=selCount(), tot=selGroups.reduce(function(a,g){ return a+g.items.length },0);
       if(n===0) b.textContent="先选一集";
-      else if(n>1) b.textContent="下载 "+n+" 集 · 约 "+fmtSize(estSize()*1048576);
-      else b.textContent="下载 P"+allPicked()[0].page;
+      else if(n>1) b.textContent="下载 "+n+" 集 · 约 "+fmtSize(estFinal()*1048576)+(cm?"（压到 "+cm+"MB/集）":"");
+      else b.textContent="下载 P"+allPicked()[0].page+(cm?" · 压到 "+cm+"MB":"");
       sb.textContent="选集 · "+n+"/"+tot;
     }else{
-      b.textContent="开始下载"; sb.textContent="选集";
+      b.textContent="开始下载"+(cm?" · 压到 "+cm+"MB":""); sb.textContent="选集";
     }
   }
 
@@ -637,14 +666,16 @@
           return {bvid:it.bvid, cid:it.cid, title:it.title, part:it.part,
                   page:it.page, kind:it.kind, cover:it.cover};
         }),
-        qn:qn, opts:opts(), group_title:selTitle, bvid:info.bvid, title:info.title
+        qn:qn, opts:opts(), comp_mb:compMb(), dest:$("#destSel").value,
+        group_title:selTitle, bvid:info.bvid, title:info.title
       };
     }else{
       var one=list[0] || {bvid:info.bvid, cid:cid, page:page, kind:"",
                           title:info.title, part:info.part||"", cover:info.cover};
       body={bvid:one.bvid, cid:one.cid, qn:qn, title:one.title, page:one.page,
             part:one.part, kind:one.kind, cover:one.cover||info.cover,
-            cover_url:one.cover||info.cover, opts:opts()};
+            cover_url:one.cover||info.cover, opts:opts(), comp_mb:compMb(),
+            dest:$("#destSel").value};
     }
     api("/api/download",{method:"POST",body:body}).then(function(j){
       b.disabled=false; b.textContent=old;
@@ -675,8 +706,9 @@
     }).join("");
     var foot="";
     if(st==="done"){
+      var cp=t.comp, cptxt=cp?(cp.skipped?"（原片已小于目标）":(" · 压缩 -"+cp.ratio+"% → "+fmtSize(cp.after))):"";
       foot='<button class="lb" data-open="'+esc(t.out||"")+'">打开视频</button>'+
-           '<span class="sp"></span><span>'+esc(t.res||"")+' · '+fmtSize((t.files||[]).reduce(function(a,b){return a+(b.size||0)},0))+'</span>';
+           '<span class="sp"></span><span>'+esc(t.res||"")+' · '+fmtSize((t.files||[]).reduce(function(a,b){return a+(b.size||0)},0))+cptxt+'</span>';
     }else if(st==="error"){
       foot='<span style="color:#fca5a5;flex:1">'+esc((t.error||"失败").slice(0,90))+'</span>'+
            '<button class="lb" data-del="'+t.id+'">移除</button>';
@@ -824,6 +856,13 @@
     var c=e.target.closest(".chip"); if(!c) return;
     e.preventDefault(); c.classList.toggle("on");
   });
+  $("#compChip").onclick=function(){
+    this.classList.toggle("on");
+    $("#compIn").classList.toggle("on",this.classList.contains("on"));
+    syncDlBtn();
+  };
+  $("#compVal").oninput=syncDlBtn;
+  $("#compUnit").onchange=syncDlBtn;
   $("#btnDir").onclick=function(){ api("/api/open") };
   $("#btnClear").onclick=function(){
     api("/api/clear",{method:"POST",body:{}}).then(function(){toast("已清空");poll()});
@@ -842,6 +881,21 @@
     }
   }).catch(function(){});
   if(cookie) api("/api/config",{method:"POST",body:{cookie:cookie}});
+  var cm=parseFloat(new URLSearchParams(location.search).get("comp")||0);
+  if(cm>=1&&cm<=50000){
+    $("#compChip").classList.add("on"); $("#compIn").classList.add("on");
+    $("#compVal").value=cm; $("#compUnit").value="1";
+  }
+  fetch("/api/docu/links").then(function(r){return r.json();}).then(function(d){
+    var ds=d.disks||[], sel=$("#destSel");
+    if(!ds.length)return;
+    ds.forEach(function(x){
+      var op=document.createElement("option");
+      op.value=x.drive;
+      op.textContent=x.drive+" "+(x.removable?"U盘/移动盘":"本地盘")+" · 剩余 "+x.free_gb+" GB";
+      sel.appendChild(op);
+    });
+  }).catch(function(){});
   poll();
   setInterval(function(){
     var running=document.querySelectorAll(".task:not(.done):not(.error)").length;
