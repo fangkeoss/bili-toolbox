@@ -213,6 +213,9 @@ HOME_HTML = """<!DOCTYPE html>
   .c2 .ico{background:rgba(74,168,255,.15);color:var(--blue)}
   .c3 .ico{background:rgba(61,220,151,.15);color:var(--green)}
   .c4 .ico{background:rgba(255,196,77,.15);color:var(--gold)}
+  .c5 .ico{background:rgba(74,168,255,.15);color:var(--blue)}
+  .c6 .ico{background:rgba(255,196,77,.15);color:var(--gold)}
+  .c7 .ico{background:rgba(178,141,255,.15);color:#b28dff}
   .card h2{font-size:16px;margin:0 0 6px;font-weight:600;letter-spacing:.2px}
   .card p{margin:0;color:var(--dim);font-size:12.8px;line-height:1.6}
   .badge{position:absolute;top:18px;right:18px;font-size:11px;color:var(--dim);
@@ -246,21 +249,33 @@ HOME_HTML = """<!DOCTYPE html>
       <h2>视频下载 · 弹幕导出</h2>
       <p>拖进 BV 号或链接，多线程下 1080P，顺手带弹幕/封面/字幕</p>
     </div>
-    <div class="card c3" data-go="/go/client">
+    <div class="card c3" data-go="/go/docu">
       <div class="badge" id="b3">检查中</div>
+      <div class="ico">▤</div>
+      <h2>纪录片专区</h2>
+      <p>按人文 / 自然 / 历史 / 美食搜长片，整季分P自动展开，攒片单一次批量下</p>
+    </div>
+    <div class="card c4" data-go="/go/compress">
+      <div class="badge" id="b4">检查中</div>
+      <div class="ico">⤡</div>
+      <h2>视频压缩</h2>
+      <p>按目标大小（MB）或画质档位压缩纪录片，实时看进度和省了多少空间</p>
+    </div>
+    <div class="card c5" data-go="/go/client">
+      <div class="badge" id="b5">检查中</div>
       <div class="ico">▷</div>
       <h2>迷你客户端</h2>
       <p>不开网页刷 B 站：热门、排行、搜索、UP 主页，带弹幕的播放器</p>
     </div>
-    <div class="card c4" data-go="/go/widget">
-      <div class="badge" id="b4">检查中</div>
+    <div class="card c6" data-go="/go/widget">
+      <div class="badge" id="b6">检查中</div>
       <div class="ico">☆</div>
       <h2>UP 更新提醒</h2>
       <p>小窗挂着盯你的关注，有新投稿弹通知，点了直接播</p>
     </div>
-    <div class="card c5" data-go="/go/reverse" style="grid-column:1/-1">
-      <div class="badge" id="b5">检查中</div>
-      <div class="ico" style="background:rgba(178,141,255,.15);color:#b28dff">⚡</div>
+    <div class="card c7" data-go="/go/reverse" style="grid-column:1/-1">
+      <div class="badge" id="b7">检查中</div>
+      <div class="ico">⚡</div>
       <h2>逆向工作台</h2>
       <p>wbi / appkey 签名算法全程可视化 · 24 条已破解接口随意发 · 字幕 / 收藏夹 / 历史一键导出 · 弹幕 protobuf 解剖</p>
     </div>
@@ -276,7 +291,8 @@ HOME_HTML = """<!DOCTYPE html>
     c.onclick = function(){ location.href = c.getAttribute("data-go"); };
   });
   fetch("/api/status").then(function(r){ return r.json(); }).then(function(s){
-    [["b1", s.detect, 8765], ["b2", s.toolbox, 8766], ["b3", s.toolbox, 8766], ["b4", s.toolbox, 8766], ["b5", s.toolbox, 8766]]
+    [["b1", s.detect, 8765], ["b2", s.toolbox, 8766], ["b3", s.toolbox, 8766], ["b4", s.toolbox, 8766],
+     ["b5", s.toolbox, 8766], ["b6", s.toolbox, 8766], ["b7", s.toolbox, 8766]]
     .forEach(function(t){
       var el = document.getElementById(t[0]);
       el.textContent = t[1] ? ("端口 " + t[2] + " 在线") : "未启动";
@@ -324,7 +340,8 @@ class HomeHandler(http.server.BaseHTTPRequestHandler):
             if not port:
                 return self._html("<meta charset=utf-8><h2 style='font-family:sans-serif;color:#c33'>"
                                   "这个功能没启动成功，看黑窗口里的提示</h2>", 503)
-            path = {"detect": "/", "toolbox": "/index.html", "client": "/client.html",
+            path = {"detect": "/", "toolbox": "/index.html", "docu": "/docu.html",
+                    "compress": "/compress.html", "client": "/client.html",
                     "widget": "/widget.html", "reverse": "/reverse.html"}.get(k, "/")
             self.send_response(302)
             self.send_header("Location", "http://127.0.0.1:%d%s" % (port, path))
