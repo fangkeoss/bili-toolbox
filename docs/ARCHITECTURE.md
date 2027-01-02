@@ -122,3 +122,36 @@ UP 更新挂件轮询关注列表会持续占用 B 站配额。全局 `_user_tou
 3. **`safe_name("")` 会返回兜底名 `bili_video`**，拼接分 P 名之前必须先判空；
 4. **前端 JS 手搓 MD5 易错**：签名演示全部走后端 `/api/rv/sign_demo`，页面展示即真实请求发出的签名；
 5. **protobuf 截断**：`_pb_fields(strict=False)` 遇截断停止而非抛错，顶层标 `truncated`。
+
+## 7. 纪录片与视频压缩
+
+**官方源直达**（`web/docu.html` + `DOCU_SOURCES` / `pgc_source` / `pgc_source_search`）
+
+- B 站搜索接口对热门官方纪录片有动态风控（`code=-1`、`v_voucher`、乱码），所以路线改为「从源里取源」：预置 33 个官方 PGC `season_id`，直接调 `/pgc/view/web/season?season_id=`（必要时 `/pgc/view/web/ep/list` 兜底）拿官方正片分集表；
+- `duration` 字段是毫秒，统一 `/1000` 转秒，分集标题纯数字时补成「第 N 集」；每集同时带 `cid` 与 `bvid`，直接交给现有 `create_batch()` 下载引擎，无需再经搜索或二次解析；
+- 官方季度里的大会员 / 充电内容权限照常由 Cookie 决定，未登录时任务给出明确中文提示，不做任何加密破解或风控绕过。
+
+**纪录片专区**（`web/docu.html` + `docu_search` / `docu_batch`）
+
+- 12 个分类预设映射到不同检索词，走 `/x/web-interface/search/type`，按 `min_dur` 过滤短视频（默认 ≥10 分钟），统一经 `_card()` 归一化；另附 15 部知名大片 `DOCU_PICKS` 速查片单，按「全集 / 第一季 / 完整版 / 长片」加权排序，优先返回大型整季；
+- 片单批量复用 `create_batch()`：逐个调 `api_parse()`，有 `ugc_season` 展开合集，否则展开 `pages` 分 P，最终合成一组串行任务；
+- 单部也能直接跳 `index.html?bv=...&sel=1` 进选集页精确勾选。
+
+**视频压缩**（`web/compress.html` + `compress_*`）
+
+- 文件枚举限在 `DOWN` 目录内并做路径前缀校验，防路径穿越；`_probe_video()` 用 `ffmpeg -i` 解析时长/分辨率，按 `(路径, 大小, mtime)` 缓存；
+- 目标大小模式按 `视频码率 = target_mb×1024×8/时长 − 音频码率` 反算，配 `libx264 -preset veryfast -maxrate/-bufsize` 约束峰值；画质档位模式按 CRF 32/26/21；
+- 单后台线程串行执行，`-progress pipe:1` 解析 `out_time_us` 与 `speed` 回报实时进度；输出 `downloads/压缩完成/`，默认保留原片，仅当用户勾选「替换」且压缩确实变小时才删原文件。
+
+**下载时内嵌压缩**（`run_task` + `_inline_compress`）
+
+- 下载页开关「下载后压缩到指定大小」支持 MB / GB 输入，统一换算成 `comp_mb` 随 `/api/download` 提交，批量任务经 `create_batch()` 自动继承到每一集；
+- 画质完全自动：按时长反算视频码率 `max(100, target_mb×1024×8/时长 − 音频码率)`，并按码率自动封顶分辨率（<600 kbps → 480p，<1400 kbps → 720p，其余 1080p）；
+- 视频下载合并完成后同步执行 ffmpeg 压缩，进度映射 96%→100%，写临时 `.压.mp4` 后 `os.replace()` 原子替换原文件；若原片已小于目标（压缩后不小于原片 98%）则跳过，失败也保留原片，绝不丢下载结果。
+
+**线上源库与自动选盘**（`online_sources.json` + `disk_info` / `pick_dest` / `online_store`）
+
+- 线上源库存 33 部官方 PGC 季度的在线观看链接（`bangumi/play/ss<sid>`）与权限标注（限免 / 免费 / 会员），启动时从 `online_sources.json` 读内置表，用户自定义收藏写到 exe 同目录的同名文件，打包后也不丢；只保存 URL，不下载、不占本地视频空间；
+- 权限标注来自批量读取 `/pgc/view/web/season` 首集 `badge_info.text`；付费季只在账号具备相应权限时才可能取到 `playurl`，客户端不做任何鉴权绕过；
+- `disk_info()` 用 `ctypes` 调 Windows `GetDriveTypeW` / `GetDiskFreeSpaceExW` 枚举固定盘与可移动盘，按剩余空间降序；`pick_dest("auto")` 优先选剩余 ≥ 4 GB 的最大 U 盘 / 移动盘，否则退到剩余空间最大的盘，任务临时分片与目标文件同盘，避免跨盘复制；
+- `DOCU_NOISE` 正则在 `docu_search()` 中剔除解说 / 一口气看完 / 混剪 / 盘点 / 二创等非正片标题，官方 PGC 源不受影响。
