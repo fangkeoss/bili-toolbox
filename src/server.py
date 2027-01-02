@@ -1029,16 +1029,81 @@ def safe_name(s, limit=70):
     return s[:limit] or "bili_video"
 
 
+def _inline_compress(t, src, target_mb):
+    """下载完直接按目标体积压到指定 MB/GB，画质由码率自动决定，替换原文件"""
+    before = os.path.getsize(src)
+    info = _probe_video(src)
+    dur = float(info.get("dur") or 0)
+    # 目标总码率 = 目标字节 * 8 / 时长；扣掉音频后就是视频码率
+    total_kbps = max(160, int(target_mb * 1024 * 8 / max(1.0, dur)))
+    audio_kbps = 128 if total_kbps > 500 else 96
+    v_kbps = max(100, total_kbps - audio_kbps)
+    # 画质自动决定：码率越高，允许的分辨率越高
+    max_h = 480 if v_kbps < 600 else (720 if v_kbps < 1400 else 1080)
+    vf = "scale=-2:min(%d\\,ih)" % max_h
+    dst = src + ".压.mp4"
+    cmd = [ffmpeg_exe(), "-y", "-hide_banner", "-loglevel", "error", "-i", src,
+           "-c:v", "libx264", "-preset", "veryfast",
+           "-b:v", "%dk" % v_kbps, "-maxrate", "%dk" % int(v_kbps * 1.12),
+           "-bufsize", "%dk" % int(v_kbps * 2), "-vf", vf,
+           "-c:a", "aac", "-b:a", "%dk" % audio_kbps, "-movflags", "+faststart",
+           "-progress", "pipe:1", "-nostats", dst]
+    t["stage"] = "自动压缩到 %.0f MB · %dp · %d kbps" % (target_mb, max_h, v_kbps)
+    t["progress"] = 96
+    t["speed"] = 0
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         text=True, encoding="utf-8", errors="replace")
+    try:
+        for line in p.stdout:
+            if t["stop"].is_set():
+                p.terminate()
+                break
+            line = line.strip()
+            m = re.match(r"out_time_(?:us|ms)=(\d+)", line)
+            if m and dur > 0:
+                t["progress"] = min(99.0, 96 + int(m.group(1)) / 1e6 / dur * 3.0)
+            elif line.startswith("speed="):
+                t["speed"] = line.split("=", 1)[1].strip()
+        p.wait(timeout=30)
+        err = (p.stderr.read() or "")[-300:] if p.stderr else ""
+        if t["stop"].is_set():
+            raise RuntimeError("已取消")
+        if p.returncode != 0 or not os.path.exists(dst) or os.path.getsize(dst) < 4096:
+            raise RuntimeError(err or ("压缩失败（ffmpeg 退出 %s）" % p.returncode))
+        after = os.path.getsize(dst)
+        if after < before * 0.98:
+            os.replace(dst, src)
+            ratio = round((1 - after / before) * 100, 1)
+            t["comp"] = {"before": before, "after": after, "ratio": ratio,
+                         "target_mb": target_mb, "v_kbps": v_kbps, "max_h": max_h}
+            log("下载后压缩完成", os.path.basename(src),
+                "%.1fMB -> %.1fMB (-%.1f%%)" % (before / 1048576, after / 1048576, ratio))
+        else:
+            os.remove(dst)
+            t["comp"] = {"before": before, "after": before, "ratio": 0,
+                         "target_mb": target_mb, "skipped": True}
+    finally:
+        try:
+            if os.path.exists(dst):
+                os.remove(dst)
+        except Exception:
+            pass
+
+
 def new_task(payload):
     tid = uuid.uuid4().hex[:10]
+    opts = payload.get("opts") or {}
+    comp_mb = float(payload.get("comp_mb") or opts.get("comp_mb") or 0)
     t = {
         "id": tid, "bvid": payload.get("bvid"), "cid": payload.get("cid"),
         "qn": int(payload.get("qn") or 32), "title": payload.get("title") or "",
-        "page": int(payload.get("page") or 1), "opts": payload.get("opts") or {},
+        "page": int(payload.get("page") or 1), "opts": opts,
+        "comp_mb": comp_mb if 1 <= comp_mb <= 50000 else 0,
         "cover_url": payload.get("cover_url") or "",
         "part": payload.get("part") or "", "kind": payload.get("kind") or "",
         "seq": int(payload.get("seq") or 0), "count": int(payload.get("count") or 0),
         "group": payload.get("group") or "", "subdir": payload.get("subdir") or "",
+        "dest": payload.get("dest") or "",
         "status": "queued", "stage": "排队中", "progress": 0, "speed": 0,
         "got": 0, "total": 0, "out": None, "files": [], "error": None,
         "created": time.time(), "stop": threading.Event(),
@@ -1081,16 +1146,16 @@ def run_task(t):
         t["status"] = "running"
         opts = t["opts"]
         name = task_stem(t)
-        folder = os.path.join(DOWN, t["subdir"]) if t.get("subdir") else DOWN
-        if folder != DOWN:
-            try:
-                os.makedirs(folder, exist_ok=True)
-            except Exception:
-                folder = DOWN
+        root = pick_dest(t.get("dest"))
+        folder = os.path.join(root, t["subdir"]) if t.get("subdir") else root
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except Exception:
+            folder = root
         stem = "%s_%s" % (name, QN_NAME.get(t["qn"], str(t["qn"])))
         tag = "%s_%s" % (t["bvid"], t["cid"])
-        tmp_v = os.path.join(DOWN, "_%s_v.m4s" % tag)
-        tmp_a = os.path.join(DOWN, "_%s_a.m4s" % tag)
+        tmp_v = os.path.join(root, "_%s_v.m4s" % tag)
+        tmp_a = os.path.join(root, "_%s_a.m4s" % tag)
         out_mp4 = os.path.join(folder, stem + ".mp4")
 
         v, a, err = pick_streams(t["bvid"], t["cid"], t["qn"])
@@ -1202,6 +1267,16 @@ def run_task(t):
                 f.write("标题：%s\nBV：%s\nCID：%s\n清晰度：%s %s\n" %
                         (t["title"], t["bvid"], t["cid"], QN_NAME.get(t["real_qn"]), t.get("res")))
             t["files"].append({"type": "txt", "name": os.path.basename(pi), "size": os.path.getsize(pi)})
+
+        if t.get("comp_mb") and os.path.exists(out_mp4):
+            try:
+                _inline_compress(t, out_mp4, t["comp_mb"])
+                for f in t["files"]:
+                    if f.get("type") == "mp4" and f.get("name") == os.path.basename(out_mp4):
+                        f["size"] = os.path.getsize(out_mp4)
+            except Exception as e:
+                log("下载后压缩失败，保留原片", e)
+                t["comp"] = {"error": str(e), "skipped": True}
 
         t["out"] = out_mp4
         t["progress"] = 100
@@ -1372,6 +1447,369 @@ def client_search(kw, page=1):
     items = [_card(v) for v in (d.get("result") or []) if v.get("bvid")]
     return {"ok": True, "items": items, "total": d.get("numResults"),
             "pages": d.get("numPages"), "page": d.get("page") or page}
+
+
+# ───────────────────────── 纪录片专区 ─────────────────────────
+DOCU_CATS = [
+    {"id": "all", "name": "精选大片", "kw": "纪录片 第一季 全集"},
+    {"id": "tech", "name": "科技·航天", "kw": "科技纪录片 全集"},
+    {"id": "detective", "name": "侦探·刑侦", "kw": "刑侦纪录片 真实案件"},
+    {"id": "medicine", "name": "医学·儿科", "kw": "医学纪录片 医生"},
+    {"id": "history", "name": "历史文化", "kw": "历史纪录片 全集"},
+    {"id": "nature", "name": "自然探索", "kw": "BBC 自然纪录片"},
+    {"id": "food", "name": "美食旅行", "kw": "美食纪录片 全集"},
+    {"id": "animal", "name": "动物世界", "kw": "动物纪录片 全集"},
+    {"id": "science", "name": "科学纪实", "kw": "科学纪录片 宇宙"},
+    {"id": "military", "name": "军事纪实", "kw": "军事纪录片 全集"},
+    {"id": "big", "name": "大型制作·整季", "kw": "央视纪录片 全集"},
+    {"id": "classic", "name": "央视·BBC", "kw": "央视 BBC 纪录片"},
+]
+
+# 官方 PGC 季度源：直接走 pgc/view/web/season，跳过会动态风控的搜索接口
+DOCU_SOURCES = [
+    {"sid": 44170, "name": "闪闪的儿科医生", "tag": "医学·儿科", "cat": "medicine"},
+    {"sid": 48056, "name": "闪闪的儿科医生 2", "tag": "医学·儿科", "cat": "medicine"},
+    {"sid": 98700, "name": "闪闪的儿科医生 3", "tag": "医学·儿科", "cat": "medicine"},
+    {"sid": 238117, "name": "闪闪的儿科医生 4", "tag": "医学·儿科", "cat": "medicine"},
+    {"sid": 40857, "name": "急诊室故事 第一季", "tag": "医学·纪实", "cat": "medicine"},
+    {"sid": 41224, "name": "急诊室故事 第二季", "tag": "医学·纪实", "cat": "medicine"},
+    {"sid": 39247, "name": "人间世 第一季", "tag": "医学·真实", "cat": "medicine"},
+    {"sid": 47157, "name": "人间世 第二季", "tag": "医学·真实", "cat": "medicine"},
+    {"sid": 47550, "name": "人间世", "tag": "医学·真实", "cat": "medicine"},
+    {"sid": 41842, "name": "中国医生", "tag": "医学·纪实", "cat": "medicine"},
+    {"sid": 137217, "name": "中国医生3：急诊24小时", "tag": "医学·纪实", "cat": "medicine"},
+    {"sid": 45437, "name": "皮肤急诊室", "tag": "医学·纪实", "cat": "medicine"},
+    {"sid": 28277, "name": "守护解放西", "tag": "侦探·警务", "cat": "detective"},
+    {"sid": 34262, "name": "法医密档", "tag": "侦探·刑侦", "cat": "detective"},
+    {"sid": 218559, "name": "天网：罪案疑云", "tag": "侦探·刑侦", "cat": "detective"},
+    {"sid": 41682, "name": "全天候谋杀案调查", "tag": "侦探·刑侦", "cat": "detective"},
+    {"sid": 20790, "name": "河西走廊", "tag": "历史·大型", "cat": "history"},
+    {"sid": 46238, "name": "中国 第三季", "tag": "历史·大型", "cat": "history"},
+    {"sid": 38207, "name": "大国崛起", "tag": "历史·大型", "cat": "history"},
+    {"sid": 25947, "name": "美丽中国", "tag": "历史·人文", "cat": "history"},
+    {"sid": 23512, "name": "创新中国", "tag": "科技·工业", "cat": "tech"},
+    {"sid": 311464, "name": "大国之翼", "tag": "科技·航空", "cat": "tech"},
+    {"sid": 47921, "name": "百年巨匠·科技篇", "tag": "科技·人物", "cat": "tech"},
+    {"sid": 26700, "name": "科技新玩意 第25季", "tag": "科技·前沿", "cat": "tech"},
+    {"sid": 34282, "name": "航拍中国 第一季", "tag": "人文·大型", "cat": "nature"},
+    {"sid": 43272, "name": "航拍中国 第四季", "tag": "人文·大型", "cat": "nature"},
+    {"sid": 20302, "name": "地球脉动", "tag": "自然·BBC", "cat": "nature"},
+    {"sid": 43768, "name": "地球脉动 第二季", "tag": "自然·BBC", "cat": "nature"},
+    {"sid": 46178, "name": "地球脉动 第三季", "tag": "自然·BBC", "cat": "nature"},
+    {"sid": 20490, "name": "蓝色星球", "tag": "海洋·BBC", "cat": "nature"},
+    {"sid": 43870, "name": "蓝色星球 第二季", "tag": "海洋·BBC", "cat": "nature"},
+    {"sid": 95645, "name": "舌尖上的中国 4", "tag": "美食·央视", "cat": "food"},
+    {"sid": 20868, "name": "寻味顺德", "tag": "美食·央视", "cat": "food"},
+]
+
+# 知名纪录片速查片单：绑定官方 season_id 的走源直达，其余才用关键词搜索
+DOCU_PICKS = [
+    {"name": "闪闪的儿科医生", "kw": "闪闪的儿科医生", "tag": "医学·爆款", "sid": 44170},
+    {"name": "人间世", "kw": "人间世 纪录片", "tag": "医学·真实", "sid": 39247},
+    {"name": "急诊室故事", "kw": "急诊室故事 纪录片", "tag": "医学·纪实", "sid": 40857},
+    {"name": "守护解放西", "kw": "守护解放西 全集", "tag": "警务·纪实", "sid": 28277},
+    {"name": "FBI 罪案追踪", "kw": "FBI罪案追踪 纪录片", "tag": "侦探·刑侦"},
+    {"name": "大国重器", "kw": "大国重器 纪录片", "tag": "科技·工业"},
+    {"name": "河西走廊", "kw": "河西走廊 纪录片", "tag": "历史·大型", "sid": 20790},
+    {"name": "航拍中国", "kw": "航拍中国 全集", "tag": "人文·大型", "sid": 34282},
+    {"name": "舌尖上的中国", "kw": "舌尖上的中国 全集", "tag": "美食·央视", "sid": 95645},
+    {"name": "风味人间", "kw": "风味人间 全集", "tag": "美食·大型"},
+    {"name": "地球脉动", "kw": "地球脉动 BBC", "tag": "自然·BBC", "sid": 20302},
+    {"name": "蓝色星球", "kw": "蓝色星球 BBC", "tag": "海洋·BBC", "sid": 20490},
+    {"name": "如果国宝会说话", "kw": "如果国宝会说话", "tag": "历史·文化"},
+    {"name": "宇宙时空之旅", "kw": "宇宙 纪录片 全集", "tag": "科技·宇宙"},
+    {"name": "人工智能", "kw": "人工智能 纪录片", "tag": "科技·前沿"},
+]
+
+
+def pgc_source(sid):
+    """直接从 B 站官方 PGC 季度源取正片分集，不碰搜索接口，避免动态风控/乱码"""
+    try:
+        sid = int(sid)
+    except Exception:
+        return {"ok": False, "error": "无效的季度 ID"}
+    j = api_get("/pgc/view/web/season?season_id=%d" % sid, tries=2)
+    d = j.get("result") or {}
+    eps = d.get("episodes") or []
+    if not eps:
+        j2 = api_get("/pgc/view/web/ep/list?season_id=%d" % sid, tries=1)
+        eps = ((j2.get("result") or {}).get("episodes")) or []
+    if not eps:
+        return {"ok": False, "error": "官方源没返回分集（season_id=%d）" % sid}
+    items = []
+    for i, e in enumerate(eps, 1):
+        if not e.get("cid"):
+            continue
+        t = _txt(e.get("title") or "").strip()
+        if not t or t.isdigit():
+            t = "第 %s 集" % (e.get("title") or i)
+        items.append({
+            "id": e.get("id"), "cid": e.get("cid"), "bvid": e.get("bvid") or "",
+            "title": _txt(d.get("title") or ""), "part": t, "page": i,
+            "duration": int(int(e.get("duration") or 0) / 1000), "ep_index": e.get("ep_index") or i,
+            "cover": e.get("cover") or d.get("cover") or "",
+        })
+    return {"ok": True, "sid": sid, "title": _txt(d.get("title") or ""),
+            "cover": d.get("cover") or "", "desc": _txt(d.get("evaluate") or "")[:200],
+            "total": len(items), "episodes": items}
+
+
+def pgc_source_search(kw):
+    """按短词发现更多官方季度源（media_ft）；动态限流时前端回退内置片单"""
+    kw = (kw or "").strip()
+    if not kw:
+        return {"ok": False, "error": "填个关键词"}
+    p = "/x/web-interface/search/type?" + urllib.parse.urlencode(
+        {"search_type": "media_ft", "keyword": kw, "page": 1})
+    j = api_get(p, tries=1)
+    r = (j.get("data") or {}).get("result") or []
+    out = []
+    for x in r[:20]:
+        if x.get("season_id"):
+            out.append({"sid": x["season_id"], "name": _txt(x.get("title") or ""),
+                        "tag": _txt(x.get("categories") or "官方源")[:20],
+                        "pub": _txt(x.get("pub_date") or "")[:10]})
+    if not out:
+        return {"ok": False, "error": "官方源检索被限流，直接用下面已内置的正片源"}
+    return {"ok": True, "items": out}
+
+
+# ── 线上源库：只存在线链接，挂在网上看，本机 0 视频占用 ──
+_BUILTIN_ONLINE = os.path.join(BASE, "online_sources.json")
+ONLINE_FILE = (os.path.join(os.path.dirname(os.path.abspath(sys.executable)), "online_sources.json")
+               if getattr(sys, "frozen", False) else _BUILTIN_ONLINE)
+ONLINE_CHANNELS = [
+    {"name": "B 站纪录片频道", "url": "https://www.bilibili.com/v/documentary/",
+     "tag": "官方分区·在线看"},
+    {"name": "B 站番剧·纪录片索引", "url": "https://www.bilibili.com/anime/index/",
+     "tag": "官方索引·在线看"},
+]
+
+
+def disk_info():
+    """列出本机盘符容量与剩余空间，按剩余空间降序（用来决定大文件下到哪个盘）"""
+    out = []
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        for c in "CDEFGHIJKLMNOPQRSTUVWXYZ":
+            root = c + ":\\"
+            dt = k.GetDriveTypeW(root)
+            if dt not in (2, 3):  # 2=可移动(U盘/移动硬盘) 3=本地固定盘
+                continue
+            free = ctypes.c_ulonglong(0)
+            total = ctypes.c_ulonglong(0)
+            if not k.GetDiskFreeSpaceExW(root, ctypes.byref(free), ctypes.byref(total), None):
+                continue
+            out.append({"drive": root, "removable": dt == 2,
+                        "total_gb": round(total.value / 1073741824, 1),
+                        "free_gb": round(free.value / 1073741824, 1)})
+    except Exception:
+        pass
+    out.sort(key=lambda x: x["free_gb"], reverse=True)
+    return out
+
+
+def pick_dest(dest=""):
+    """自动选盘：U盘剩余够（>=8GB）就下 U 盘，否则下剩余空间最大的盘"""
+    dest = (dest or "").strip()
+    if dest and dest != "auto":
+        d = dest.rstrip("\\/")
+        if len(d) == 2 and d[1] == ":":
+            out = os.path.join(d + "\\", "B站工具箱下载")
+        elif os.path.isabs(d) and os.path.isdir(d):
+            out = d
+        else:
+            return DOWN
+        try:
+            os.makedirs(out, exist_ok=True)
+            return out
+        except Exception:
+            return DOWN
+    ds = disk_info()
+    if not ds:
+        return DOWN
+    rem = [d for d in ds if d["removable"]]
+    root = (rem[0]["drive"] if rem and rem[0]["free_gb"] >= 4 else ds[0]["drive"])
+    out = os.path.join(root, "B站工具箱下载")
+    try:
+        os.makedirs(out, exist_ok=True)
+        return out
+    except Exception:
+        return DOWN
+
+
+def online_store():
+    """内置官方在线源 + 用户收藏的其它频道链接，纯链接、不落视频"""
+    builtin = []
+    custom = []
+    for fp in dict.fromkeys([_BUILTIN_ONLINE, ONLINE_FILE]):
+        if not os.path.isfile(fp):
+            continue
+        try:
+            data = json.load(open(fp, encoding="utf-8"))
+            if isinstance(data, list):
+                builtin = data
+            elif isinstance(data, dict):
+                if data.get("builtin"):
+                    builtin = data["builtin"]
+                if data.get("custom"):
+                    custom = data["custom"]
+        except Exception:
+            pass
+    if not builtin:
+        builtin = [{"sid": s["sid"], "name": s["name"], "tag": s["tag"],
+                    "cat": s["cat"], "eps": 0, "access": "官方源",
+                    "url": "https://www.bilibili.com/bangumi/play/ss%d" % s["sid"]}
+                   for s in DOCU_SOURCES]
+    return {"ok": True, "sources": builtin + custom, "builtin": len(builtin),
+            "custom": custom, "channels": ONLINE_CHANNELS, "disks": disk_info()}
+
+
+def online_link_add(body):
+    """收藏其它频道的在线链接（只存 URL，不下载不占空间）"""
+    name = _txt(body.get("name") or "")[:80]
+    url = (body.get("url") or "").strip()
+    tag = _txt(body.get("tag") or "频道收藏")[:30]
+    if not name or not url.startswith(("http://", "https://")):
+        return {"ok": False, "error": "名称不能为空，链接须以 http:// 或 https:// 开头"}
+    st = online_store()
+    custom = st["custom"]
+    if len(custom) >= 200:
+        return {"ok": False, "error": "收藏已达 200 条上限"}
+    cid = uuid.uuid4().hex[:8]
+    custom.append({"id": cid, "name": name, "url": url, "tag": tag,
+                   "cat": "custom", "access": "其它频道", "eps": 0})
+    try:
+        json.dump({"builtin": st["sources"][:st["builtin"]], "custom": custom},
+                  open(ONLINE_FILE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    except Exception as e:
+        return {"ok": False, "error": "保存失败：%s" % e}
+    return {"ok": True, "id": cid, "total": st["builtin"] + len(custom)}
+
+
+def online_link_del(body):
+    st = online_store()
+    cid = body.get("id") or ""
+    custom = [x for x in st["custom"] if x.get("id") != cid]
+    try:
+        json.dump({"builtin": st["sources"][:st["builtin"]], "custom": custom},
+                  open(ONLINE_FILE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    except Exception:
+        pass
+    return {"ok": True}
+
+
+# 解说 / 二创过滤：只要正版真实纪录片正片，不要搬运解说、一口气看完、混剪
+DOCU_NOISE = re.compile(
+    r"解说|一口气看完|速看|几分钟看完|看完|吐槽|二创|混剪|剪辑|盘点|"
+    r"reaction|辣评|锐评|详解|逐集解读|讲片|带你看|高燃|名场面|"
+    r"鬼畜|恶搞|翻拍|配音|搬运", re.I)
+
+
+def docu_search(q="", cat="all", order="click", min_dur=600, page=1, zone=0):
+    """纪录片检索：关键词 + 分类预设 + 体量筛选，长片/整季优先，剔除解说二创"""
+    kw = (q or "").strip()
+    if not kw:
+        kw = next((c["kw"] for c in DOCU_CATS if c["id"] == cat), "大型纪录片")
+    params = {"search_type": "video", "keyword": kw, "page": max(1, int(page or 1))}
+    if order in ("click", "pubdate", "totalrank", "dm"):
+        params["order"] = order
+    if int(zone or 0) > 0:
+        params["tid"] = int(zone)
+    j = api_get("/x/web-interface/search/type?" + urllib.parse.urlencode(params), tries=2)
+    if j.get("code") != 0:
+        msg = j.get("message") or j.get("code")
+        return {"ok": False, "error": "纪录片搜索失败：%s（搜太快会被限流，等几秒）" % msg}
+    d = j.get("data") or {}
+    min_dur = int(min_dur or 0)
+    items = []
+    for v in (d.get("result") or []):
+        if not v.get("bvid"):
+            continue
+        c = _card(v)
+        c["desc"] = _txt(v.get("description") or "")[:160]
+        c["tname"] = _txt(v.get("tname") or "")
+        if DOCU_NOISE.search(c.get("title") or ""):
+            continue
+        if c["dur"] and min_dur and c["dur"] < min_dur:
+            continue
+        items.append(c)
+    # 大型纪录片优先：整季/全集/长片排在切片前面
+    if not q and order == "click":
+        items.sort(key=lambda x: (
+            (1 if re.search(r"全集|全\d+集|第一季|完整版|纪录片", x.get("title") or "") else 0)
+            + (2 if (x.get("dur") or 0) >= 1800 else 0)
+            + (1 if (x.get("dur") or 0) >= 600 else 0),
+            x.get("play") or 0), reverse=True)
+    return {"ok": True, "items": items, "cats": DOCU_CATS, "picks": DOCU_PICKS,
+            "sources": DOCU_SOURCES,
+            "total": d.get("numResults"), "pages": d.get("numPages"),
+            "page": params["page"], "kw": kw}
+
+
+def create_batch(b, items, folder, bv=""):
+    """把分集列表建成一组串行排队任务（下载页选集、纪录片片单共用）"""
+    valid = [it for it in items if it.get("cid")]
+    if not valid:
+        return {"ok": False, "error": "没选任何一集"}
+    gid = uuid.uuid4().hex[:8]
+    with TLOCK:
+        GROUPS[gid] = {"id": gid, "total": len(valid), "done": 0,
+                       "title": folder, "created": time.time()}
+    ids = []
+    for i, it in enumerate(valid, 1):
+        p = {k: v for k, v in b.items() if k != "items"}
+        p.update({
+            "bvid": it.get("bvid") or bv,
+            "cid": it.get("cid"),
+            "title": it.get("title") or b.get("title") or "",
+            "page": int(it.get("page") or 1),
+            "part": it.get("part") or "",
+            "kind": it.get("kind") or "",
+            "seq": i, "count": len(valid), "group": gid,
+            "subdir": folder,
+            "cover_url": it.get("cover") or b.get("cover_url") or "",
+        })
+        ids.append(new_task(p))
+    return {"ok": True, "ids": ids, "group": gid,
+            "count": len(ids), "dir": folder}
+
+
+def docu_batch(bvs, qn=80, limit_pages=30, comp_mb=0):
+    """片单批量：自动展开每部纪录片的分 P / 合集，一次性排队下载"""
+    items, titles = [], []
+    for raw in (bvs or [])[:20]:
+        info = api_parse(raw)
+        if not info.get("ok"):
+            continue
+        bv = info.get("bvid") or raw
+        title = info.get("title") or bv
+        titles.append(title)
+        season = info.get("season") or {}
+        pages = info.get("pages") or []
+        if season.get("items"):
+            for ep in season["items"][:limit_pages]:
+                if ep.get("cid"):
+                    items.append({"bvid": ep.get("bvid") or bv, "cid": ep.get("cid"),
+                                  "title": ep.get("title") or title, "part": ep.get("part") or "",
+                                  "page": ep.get("page") or 1, "kind": "season",
+                                  "cover": ep.get("cover") or ""})
+        elif len(pages) > 1:
+            for p in pages[:limit_pages]:
+                if p.get("cid"):
+                    items.append({"bvid": bv, "cid": p.get("cid"), "title": title,
+                                  "part": p.get("part") or "", "page": p.get("page") or 1,
+                                  "kind": "p", "cover": info.get("cover") or ""})
+        else:
+            if info.get("cid"):
+                items.append({"bvid": bv, "cid": info.get("cid"), "title": title,
+                              "part": info.get("part") or "", "page": info.get("page") or 1,
+                              "kind": "p", "cover": info.get("cover") or ""})
+    if not items:
+        return {"ok": False, "error": "没解析出可下载的纪录片分集"}
+    folder = safe_name(titles[0] if len(titles) == 1 else "纪录片片单", 40)
+    return create_batch({"qn": qn, "comp_mb": comp_mb}, items, folder, bvs[0] if bvs else "")
 
 
 def client_related(bvid):
@@ -1615,6 +2053,26 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if p == "/api/state":
                 return self._json({"ok": True, "downloads": DOWN, "login": bool(_user_cookie.get("v")),
                                    "ffmpeg": os.path.basename(ffmpeg_exe())})
+            # ── 视频压缩 ──
+            if p == "/api/compress/list":
+                return self._json(compress_list())
+            if p == "/api/compress/tasks":
+                return self._json(compress_tasks())
+            # ── 纪录片专区 ──
+            if p == "/api/docu":
+                return self._json(docu_search(q.get("q", [""])[0], q.get("cat", ["all"])[0],
+                                              q.get("order", ["click"])[0],
+                                              q.get("min_dur", ["600"])[0],
+                                              q.get("page", ["1"])[0],
+                                              q.get("zone", ["0"])[0]))
+            if p == "/api/docu/sources":
+                return self._json({"ok": True, "sources": DOCU_SOURCES})
+            if p == "/api/docu/source":
+                return self._json(pgc_source(q.get("sid", ["0"])[0]))
+            if p == "/api/docu/source/search":
+                return self._json(pgc_source_search(q.get("kw", [""])[0]))
+            if p == "/api/docu/links":
+                return self._json(online_store())
             # ── 迷你客户端 ──
             if p == "/api/nav":
                 return self._json(client_nav())
@@ -1674,6 +2132,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.path = "/index.html"
         if p == "/client":
             self.path = "/client.html"
+        if p == "/docu":
+            self.path = "/docu.html"
+        if p == "/compress":
+            self.path = "/compress.html"
         if p == "/reverse":
             self.path = "/reverse.html"
         return super().do_GET()
@@ -1691,36 +2153,52 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         b = self._body()
         try:
+            if u.path == "/api/compress/start":
+                return self._json(compress_start(b))
+            if u.path == "/api/compress/cancel":
+                return self._json(compress_cancel(b.get("all") is True, b.get("id") or ""))
+            if u.path == "/api/docu/link":
+                act = b.get("action") or "add"
+                return self._json(online_link_del(b) if act == "del" else online_link_add(b))
+            if u.path == "/api/docu/batch":
+                return self._json(docu_batch(b.get("bvs") or [], b.get("qn") or 80,
+                                             int(b.get("limit_pages") or 30),
+                                             float(b.get("comp_mb") or 0)))
+            if u.path == "/api/docu/source/batch":
+                eps = b.get("episodes")
+                items, titles = [], []
+                if isinstance(eps, list) and eps:
+                    for i, e in enumerate(eps[:200], 1):
+                        if e.get("cid"):
+                            items.append({"bvid": e.get("bvid") or "", "cid": e.get("cid"),
+                                          "title": e.get("title") or "", "part": e.get("part") or "",
+                                          "page": int(e.get("page") or i), "kind": "p",
+                                          "cover": e.get("cover") or ""})
+                    titles = [str(b.get("group_title") or "官方纪录片")]
+                else:
+                    for sid in (b.get("sids") or [])[:10]:
+                        r = pgc_source(sid)
+                        if not r.get("ok"):
+                            continue
+                        titles.append(r["title"])
+                        for e in r["episodes"][:int(b.get("limit") or 30)]:
+                            items.append({"bvid": e["bvid"], "cid": e["cid"], "title": r["title"],
+                                          "part": e["part"], "page": e["page"], "kind": "p",
+                                          "cover": e["cover"]})
+                if not items:
+                    return self._json({"ok": False, "error": "官方源没解析出可下载的分集"})
+                folder = safe_name(titles[0] if len(titles) == 1 else "纪录片官方源", 40)
+                return self._json(create_batch({"qn": b.get("qn") or 80,
+                                                "comp_mb": float(b.get("comp_mb") or 0),
+                                                "dest": b.get("dest") or ""},
+                                               items, folder, items[0].get("bvid") or ""))
             if u.path == "/api/download":
                 bv = b.get("bvid") or b.get("url") or ""
                 # 批量：选集/全集一次提交，后端按顺序排队，不会互相抢带宽
                 items = b.get("items")
                 if isinstance(items, list) and items:
                     folder = safe_name(b.get("group_title") or b.get("title") or "", 40)
-                    valid = [it for it in items if it.get("cid")]
-                    if not valid:
-                        return self._json({"ok": False, "error": "没选任何一集"})
-                    gid = uuid.uuid4().hex[:8]
-                    with TLOCK:
-                        GROUPS[gid] = {"id": gid, "total": len(valid), "done": 0,
-                                       "title": folder, "created": time.time()}
-                    ids = []
-                    for i, it in enumerate(valid, 1):
-                        p = {k: v for k, v in b.items() if k != "items"}
-                        p.update({
-                            "bvid": it.get("bvid") or bv,
-                            "cid": it.get("cid"),
-                            "title": it.get("title") or b.get("title") or "",
-                            "page": int(it.get("page") or 1),
-                            "part": it.get("part") or "",
-                            "kind": it.get("kind") or "",
-                            "seq": i, "count": len(valid), "group": gid,
-                            "subdir": folder,
-                            "cover_url": it.get("cover") or b.get("cover_url") or "",
-                        })
-                        ids.append(new_task(p))
-                    return self._json({"ok": True, "ids": ids, "group": gid,
-                                       "count": len(ids), "dir": folder})
+                    return self._json(create_batch(b, items, folder, bv))
                 if b.get("cid") and b.get("title"):
                     # 前端解析过，直接用，省一次接口（也免得触发限流）
                     info = {"ok": True, "bvid": bv, "cid": b.get("cid"),
@@ -1886,6 +2364,238 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 _dm_cache = {}
+
+
+# ───────────────────────── 视频压缩（按目标大小 / 画质档位） ─────────────────────────
+VIDEO_EXT = (".mp4", ".mkv", ".flv", ".mov", ".webm", ".avi", ".ts", ".m4v")
+COMP_OUT = os.path.join(DOWN, "压缩完成")
+COMP_LOCK = threading.Lock()
+COMP_QUEUE_LOCK = threading.Lock()
+COMP_RUNNING = threading.Event()
+COMP_TASKS = {}
+COMP_ORDER = []
+_PROBE_CACHE = {}
+
+
+def _probe_video(path):
+    """用 ffmpeg -i 解析时长/分辨率（自带 ffmpeg 没有 ffprobe），按 文件+大小+时间 缓存"""
+    try:
+        key = (path, os.path.getsize(path), os.path.getmtime(path))
+    except Exception:
+        return {"dur": 0.0, "w": 0, "h": 0}
+    if key in _PROBE_CACHE:
+        return _PROBE_CACHE[key]
+    try:
+        p = subprocess.run([ffmpeg_exe(), "-hide_banner", "-i", path],
+                           capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=25)
+        txt = p.stderr or ""
+        m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", txt)
+        dur = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0.0
+        m2 = re.search(r"Video:.*?,\s*(\d{2,5})x(\d{2,5})", txt)
+        wh = (int(m2.group(1)), int(m2.group(2))) if m2 else (0, 0)
+        r = {"dur": round(dur, 1), "w": wh[0], "h": wh[1]}
+    except Exception:
+        r = {"dur": 0.0, "w": 0, "h": 0}
+    if len(_PROBE_CACHE) > 300:
+        _PROBE_CACHE.clear()
+    _PROBE_CACHE[key] = r
+    return r
+
+
+def compress_list():
+    """列出下载目录里的视频（含体积、时长、分辨率），供勾选压缩"""
+    files = []
+    for root, dirs, fs in os.walk(DOWN):
+        dirs[:] = [d for d in dirs if d != "压缩完成"]
+        for f in fs:
+            if not f.lower().endswith(VIDEO_EXT):
+                continue
+            p = os.path.join(root, f)
+            try:
+                st = os.stat(p)
+            except Exception:
+                continue
+            if st.st_size < 4096:
+                continue
+            info = _probe_video(p)
+            files.append({"path": p, "rel": os.path.relpath(p, DOWN),
+                          "name": f, "size": st.st_size, "mtime": st.st_mtime, **info})
+    files.sort(key=lambda x: -x["mtime"])
+    return {"ok": True, "files": files[:120], "dir": DOWN, "out": COMP_OUT}
+
+
+def _comp_pub(t):
+    return {k: t[k] for k in ("id", "name", "src", "dst", "status", "pct", "speed",
+                              "before", "after", "ratio", "stage", "error", "mode", "target_mb")}
+
+
+def compress_tasks():
+    with COMP_LOCK:
+        return {"ok": True, "tasks": [_comp_pub(COMP_TASKS[i]) for i in COMP_ORDER if i in COMP_TASKS],
+                "running": any(COMP_TASKS[i]["status"] == "running" for i in COMP_TASKS)}
+
+
+def _comp_worker(t):
+    """串行压缩：按目标体积自动算码率，或按画质档位 CRF，实时回报进度"""
+    src, dst = t["src"], t["dst"]
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    mode = t["mode"]
+    audio_kbps = int(t.get("audio_kbps") or 128)
+    dur = float(t.get("dur") or _probe_video(src)["dur"] or 0)
+    max_h = int(t.get("max_h") or 1080)
+    vf = "scale=-2:min(%d\\,ih)" % max_h
+    cmd = [ffmpeg_exe(), "-y", "-hide_banner", "-loglevel", "error", "-i", src]
+    if mode == "size":
+        target_mb = float(t.get("target_mb") or 300)
+        # 目标总码率 = 目标字节 * 8 / 时长，扣掉音频得到视频码率
+        total_kbps = max(160, int(target_mb * 1024 * 8 / max(1.0, dur)))
+        v_kbps = max(100, total_kbps - audio_kbps)
+        cmd += ["-c:v", "libx264", "-preset", "veryfast",
+                "-b:v", "%dk" % v_kbps, "-maxrate", "%dk" % int(v_kbps * 1.15),
+                "-bufsize", "%dk" % int(v_kbps * 2), "-vf", vf,
+                "-c:a", "aac", "-b:a", "%dk" % audio_kbps, "-movflags", "+faststart"]
+        t["stage"] = "目标 %.0f MB · 视频码率 %d kbps" % (target_mb, v_kbps)
+    else:
+        crf = {"fast": 32, "balanced": 26, "high": 21}.get(t.get("quality") or "balanced", 26)
+        cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf),
+                "-vf", vf, "-c:a", "aac", "-b:a", "%dk" % audio_kbps,
+                "-movflags", "+faststart"]
+        t["stage"] = "画质档位 CRF %d · 最高 %dp" % (crf, max_h)
+    cmd += ["-progress", "pipe:1", "-nostats", dst]
+    t["status"] = "running"
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             text=True, encoding="utf-8", errors="replace")
+        t["proc"] = p
+        for line in p.stdout:
+            if t["stop"].is_set():
+                p.terminate()
+                break
+            line = line.strip()
+            m = re.match(r"out_time_(?:us|ms)=(\d+)", line)
+            if m and dur > 0:
+                t["pct"] = min(99.0, round(int(m.group(1)) / 1e6 / dur * 100, 1))
+            elif line.startswith("speed="):
+                t["speed"] = line.split("=", 1)[1].strip()
+            try:
+                t["after"] = os.path.getsize(dst)
+            except Exception:
+                pass
+        p.wait(timeout=30)
+        err = (p.stderr.read() or "")[-400:] if p.stderr else ""
+        if t["stop"].is_set():
+            t["status"] = "error"
+            t["error"] = "已取消"
+            try:
+                os.remove(dst)
+            except Exception:
+                pass
+        elif p.returncode != 0 or not os.path.exists(dst) or os.path.getsize(dst) < 4096:
+            t["status"] = "error"
+            t["error"] = err or ("压缩失败（ffmpeg 退出 %s）" % p.returncode)
+            try:
+                os.remove(dst)
+            except Exception:
+                pass
+        else:
+            before = os.path.getsize(src)
+            after = os.path.getsize(dst)
+            t["before"], t["after"] = before, after
+            t["pct"] = 100.0
+            t["ratio"] = round((1 - after / before) * 100, 1) if before else 0
+            if not t.get("keep_orig") and after < before:
+                try:
+                    os.remove(src)
+                    t["stage"] = "已替换原文件"
+                except Exception:
+                    pass
+            t["status"] = "done"
+            log("压缩完成 %s %.1fMB -> %.1fMB" % (t["name"], before / 1048576, after / 1048576))
+    except Exception as e:
+        t["status"] = "error"
+        t["error"] = str(e)
+    finally:
+        t["proc"] = None
+
+
+def _comp_queue():
+    try:
+        while True:
+            with COMP_LOCK:
+                nxt = next((i for i in COMP_ORDER if COMP_TASKS[i]["status"] == "queued"), None)
+                t = COMP_TASKS[nxt] if nxt else None
+            if not t:
+                return
+            _comp_worker(t)
+    finally:
+        COMP_RUNNING.clear()
+
+
+def _ensure_comp_worker():
+    with COMP_QUEUE_LOCK:
+        if COMP_RUNNING.is_set():
+            return
+        COMP_RUNNING.set()
+        threading.Thread(target=_comp_queue, daemon=True).start()
+
+
+def compress_start(body):
+    files = body.get("files") or []
+    if not isinstance(files, list) or not files:
+        return {"ok": False, "error": "先勾选要压缩的视频"}
+    down_abs = os.path.abspath(DOWN)
+    items = []
+    for rel in files[:30]:
+        p = os.path.abspath(rel if os.path.isabs(rel) else os.path.join(DOWN, rel))
+        if not p.startswith(down_abs + os.sep) or not os.path.isfile(p):
+            continue
+        items.append(p)
+    if not items:
+        return {"ok": False, "error": "这些文件不在下载目录里"}
+    mode = "size" if body.get("mode") == "size" else "quality"
+    target_mb = float(body.get("target_mb") or 300)
+    if mode == "size" and (target_mb < 1 or target_mb > 20000):
+        return {"ok": False, "error": "目标大小填 1 ~ 20000 MB"}
+    ids = []
+    for src in items:
+        tid = uuid.uuid4().hex[:8]
+        info = _probe_video(src)
+        stem = os.path.splitext(os.path.basename(src))[0]
+        dst = os.path.join(COMP_OUT, safe_name(stem, 60) + "_压缩.mp4")
+        n = 2
+        while os.path.exists(dst):
+            dst = os.path.join(COMP_OUT, safe_name(stem, 60) + "_压缩%d.mp4" % n)
+            n += 1
+        t = {"id": tid, "name": os.path.basename(src), "src": src, "dst": dst,
+             "status": "queued", "pct": 0.0, "speed": "", "before": os.path.getsize(src),
+             "after": 0, "ratio": 0, "stage": "排队中", "error": "", "mode": mode,
+             "target_mb": target_mb if mode == "size" else 0,
+             "quality": body.get("quality") or "balanced",
+             "max_h": int(body.get("max_h") or 1080),
+             "audio_kbps": int(body.get("audio_kbps") or 128),
+             "dur": info["dur"], "keep_orig": bool(body.get("keep_orig")),
+             "stop": threading.Event(), "proc": None}
+        with COMP_LOCK:
+            COMP_TASKS[tid] = t
+            COMP_ORDER.append(tid)
+        ids.append(tid)
+    _ensure_comp_worker()
+    return {"ok": True, "ids": ids, "count": len(ids)}
+
+
+def compress_cancel(all_flag=False, tid=""):
+    n = 0
+    with COMP_LOCK:
+        for i in COMP_ORDER:
+            t = COMP_TASKS[i]
+            if t["status"] in ("running", "queued") and (all_flag or i == tid):
+                t["stop"].set()
+                if t["status"] == "queued":
+                    t["status"] = "error"
+                    t["error"] = "已取消"
+                n += 1
+    return {"ok": True, "n": n}
 
 
 def api_dm(raw):
