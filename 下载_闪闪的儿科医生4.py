@@ -19,15 +19,66 @@ SID = 238117          # 闪闪的儿科医生4 官方季度 ID
 FOLDER = "闪闪的儿科医生4"
 
 
+CFG = os.path.join(BASE, "bili_toolbox", "config.json")
+
+
 def load_cookie():
-    cfgp = os.path.join(BASE, "bili_toolbox", "config.json")
-    if not os.path.isfile(cfgp):
+    if not os.path.isfile(CFG):
         return ""
     try:
-        c = json.load(open(cfgp, encoding="utf-8"))
+        c = json.load(open(CFG, encoding="utf-8"))
         return (c.get("cookie") or "").strip()
     except Exception:
         return ""
+
+
+def save_cookie(ck):
+    """把新 Cookie 写回配置，工具箱和本脚本共用，只需粘贴一次。"""
+    try:
+        c = json.load(open(CFG, encoding="utf-8")) if os.path.isfile(CFG) else {}
+    except Exception:
+        c = {}
+    c["cookie"] = ck
+    with open(CFG, "w", encoding="utf-8") as f:
+        json.dump(c, f, ensure_ascii=False, indent=2)
+
+
+def check_nav():
+    return (s.api_get("/x/web-interface/nav", tries=1).get("data") or {})
+
+
+def guide():
+    print("\n" + "-" * 58)
+    print(" 只做一次：复制「有大会员」那个账号的 Cookie")
+    print(" 1. 浏览器打开 www.bilibili.com，登录有大会员的账号")
+    print(" 2. 按 F12 → 点「网络」→ 按 F5 刷新 → 点列表里 nav 开头的请求")
+    print(" 3. 右侧「标头」→ 找到 cookie: 那一行，把后面的整行复制")
+    print(" 4. 粘贴到下面，回车（会自动保存，下次双击直接下载）")
+    print("-" * 58)
+
+
+def ask_cookie():
+    """直接在黑框里收 Cookie，自动保存，不用再开工具箱设置。"""
+    for _ in range(3):
+        guide()
+        raw = input("\n把 Cookie 整行粘贴到这里，回车: ").strip()
+        raw = raw.replace("\ufeff", "").strip()
+        if raw.lower().startswith("cookie:"):
+            raw = raw[7:].strip()
+        if "SESSDATA=" not in raw:
+            print("[不对] 这段里没有 SESSDATA，请复制完整的 cookie 整行。")
+            continue
+        save_cookie(raw)
+        s._user_cookie["v"] = raw
+        nav = check_nav()
+        if not nav.get("isLogin"):
+            print("[登录失效] 这段 Cookie 过期了，请重新复制。")
+            continue
+        print("已保存账号：%s | 大会员：%s" % (
+            nav.get("uname") or "未知",
+            "已开通" if (nav.get("vipStatus") or 0) > 0 else "未开通 / 已过期"))
+        return nav
+    return {}
 
 
 def main():
@@ -36,20 +87,20 @@ def main():
     print("=" * 58)
 
     ck = load_cookie()
-    if "SESSDATA" not in ck:
-        print("\n[需要登录] 还没保存 B 站登录 Cookie。")
-        print("请打开「B站工具箱.exe」→ 右上角「设置」→ 粘贴有大会员权限的 Cookie 保存。")
-        print("保存后重新双击本脚本即可。")
-        return 2
-    s._user_cookie["v"] = ck
-
-    nav = (s.api_get("/x/web-interface/nav", tries=1).get("data") or {})
-    if not nav.get("isLogin"):
-        print("\n[登录失效] Cookie 已过期，请到「设置」重新粘贴有大会员权限的 Cookie。")
-        return 2
-    print("账号：%s | 大会员状态：%s" % (
-        nav.get("uname") or "未知",
-        "已开通" if (nav.get("vipStatus") or 0) > 0 else "未开通 / 已过期"))
+    s._user_cookie["v"] = ck if "SESSDATA=" in ck else ""
+    nav = check_nav() if s._user_cookie["v"] else {}
+    if not nav.get("isLogin") or not (nav.get("vipStatus") or 0) > 0:
+        old = nav.get("uname") or ""
+        if old:
+            print("当前保存的账号：%s（未开通大会员，看不了付费正片）" % old)
+        nav = ask_cookie()
+        if not nav.get("isLogin"):
+            print("\n[退出] 没拿到有效登录态。")
+            return 2
+        if not (nav.get("vipStatus") or 0) > 0:
+            print("\n[提示] 这个账号也没开通大会员，付费正片仍会下载失败。")
+    else:
+        print("账号：%s | 大会员：已开通" % (nav.get("uname") or "未知"))
 
     src = s.pgc_source(SID)
     if not src.get("ok"):
@@ -66,12 +117,7 @@ def main():
         print("\n" + "!" * 58)
         print("[权限不足] 第 1 集是官方大会员正片，当前账号拿不到播放地址。")
         print("原因：%s" % (err or "无播放流"))
-        print("\n解决办法（只需一次）：")
-        print("  1. 用已开通大会员的 B 站账号登录 www.bilibili.com")
-        print("  2. 按 F12 → 网络(Network) → 刷新页面 → 点任意 api.bilibili.com 请求")
-        print("  3. 在「请求标头」里复制完整的 Cookie 一整行")
-        print("  4. 打开「B站工具箱.exe」→ 右上角「设置」→ 粘贴 → 保存")
-        print("  5. 重新双击本脚本，程序会自动把 10 集全部下载到 U 盘")
+        print("\n请重新运行本脚本，粘贴「已开通大会员」账号的 Cookie。")
         print("!" * 58)
         return 3
 
