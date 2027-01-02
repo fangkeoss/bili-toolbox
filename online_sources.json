@@ -1,0 +1,335 @@
+{
+ "builtin": [
+  {
+   "sid": 44170,
+   "name": "闪闪的儿科医生",
+   "tag": "医学·儿科",
+   "cat": "medicine",
+   "eps": 10,
+   "access": "限免",
+   "url": "https://www.bilibili.com/bangumi/play/ss44170",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep747478"
+  },
+  {
+   "sid": 48056,
+   "name": "闪闪的儿科医生 2",
+   "tag": "医学·儿科",
+   "cat": "medicine",
+   "eps": 11,
+   "access": "限免",
+   "url": "https://www.bilibili.com/bangumi/play/ss48056",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep836299"
+  },
+  {
+   "sid": 98700,
+   "name": "闪闪的儿科医生 3",
+   "tag": "医学·儿科",
+   "cat": "medicine",
+   "eps": 10,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss98700",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep1786841"
+  },
+  {
+   "sid": 238117,
+   "name": "闪闪的儿科医生 4",
+   "tag": "医学·儿科",
+   "cat": "medicine",
+   "eps": 10,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss238117",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep3992697"
+  },
+  {
+   "sid": 40857,
+   "name": "急诊室故事 第一季",
+   "tag": "医学·纪实",
+   "cat": "medicine",
+   "eps": 10,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss40857",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep465737"
+  },
+  {
+   "sid": 41224,
+   "name": "急诊室故事 第二季",
+   "tag": "医学·纪实",
+   "cat": "medicine",
+   "eps": 26,
+   "access": "限免",
+   "url": "https://www.bilibili.com/bangumi/play/ss41224",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep470893"
+  },
+  {
+   "sid": 39247,
+   "name": "人间世 第一季",
+   "tag": "医学·真实",
+   "cat": "medicine",
+   "eps": 10,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss39247",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep419439"
+  },
+  {
+   "sid": 47157,
+   "name": "人间世 第二季",
+   "tag": "医学·真实",
+   "cat": "medicine",
+   "eps": 10,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss47157",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep810204"
+  },
+  {
+   "sid": 47550,
+   "name": "人间世",
+   "tag": "医学·真实",
+   "cat": "medicine",
+   "eps": 1,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss47550",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep818198"
+  },
+  {
+   "sid": 41842,
+   "name": "中国医生",
+   "tag": "医学·纪实",
+   "cat": "medicine",
+   "eps": 10,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss41842",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep513445"
+  },
+  {
+   "sid": 137217,
+   "name": "中国医生3：急诊24小时",
+   "tag": "医学·纪实",
+   "cat": "medicine",
+   "eps": 11,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss137217",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep2753001"
+  },
+  {
+   "sid": 45437,
+   "name": "皮肤急诊室",
+   "tag": "医学·纪实",
+   "cat": "medicine",
+   "eps": 10,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss45437",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep753896"
+  },
+  {
+   "sid": 28277,
+   "name": "守护解放西",
+   "tag": "侦探·警务",
+   "cat": "detective",
+   "eps": 10,
+   "access": "限免",
+   "url": "https://www.bilibili.com/bangumi/play/ss28277",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep284046"
+  },
+  {
+   "sid": 34262,
+   "name": "法医密档",
+   "tag": "侦探·刑侦",
+   "cat": "detective",
+   "eps": 10,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss34262",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep336728"
+  },
+  {
+   "sid": 218559,
+   "name": "天网：罪案疑云",
+   "tag": "侦探·刑侦",
+   "cat": "detective",
+   "eps": 10,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss218559",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep3420104"
+  },
+  {
+   "sid": 41682,
+   "name": "全天候谋杀案调查",
+   "tag": "侦探·刑侦",
+   "cat": "detective",
+   "eps": 5,
+   "access": "限免",
+   "url": "https://www.bilibili.com/bangumi/play/ss41682",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep488750"
+  },
+  {
+   "sid": 20790,
+   "name": "河西走廊",
+   "tag": "历史·大型",
+   "cat": "history",
+   "eps": 10,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss20790",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep120560"
+  },
+  {
+   "sid": 46238,
+   "name": "中国 第三季",
+   "tag": "历史·大型",
+   "cat": "history",
+   "eps": 12,
+   "access": "免费",
+   "url": "https://www.bilibili.com/bangumi/play/ss46238",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep779742"
+  },
+  {
+   "sid": 38207,
+   "name": "大国崛起",
+   "tag": "历史·大型",
+   "cat": "history",
+   "eps": 12,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss38207",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep395183"
+  },
+  {
+   "sid": 25947,
+   "name": "美丽中国",
+   "tag": "历史·人文",
+   "cat": "history",
+   "eps": 6,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss25947",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep253583"
+  },
+  {
+   "sid": 23512,
+   "name": "创新中国",
+   "tag": "科技·工业",
+   "cat": "tech",
+   "eps": 5,
+   "access": "免费",
+   "url": "https://www.bilibili.com/bangumi/play/ss23512",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep191513"
+  },
+  {
+   "sid": 311464,
+   "name": "大国之翼",
+   "tag": "科技·航空",
+   "cat": "tech",
+   "eps": 2,
+   "access": "免费",
+   "url": "https://www.bilibili.com/bangumi/play/ss311464",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep6204977"
+  },
+  {
+   "sid": 47921,
+   "name": "百年巨匠·科技篇",
+   "tag": "科技·人物",
+   "cat": "tech",
+   "eps": 16,
+   "access": "免费",
+   "url": "https://www.bilibili.com/bangumi/play/ss47921",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep825194"
+  },
+  {
+   "sid": 26700,
+   "name": "科技新玩意 第25季",
+   "tag": "科技·前沿",
+   "cat": "tech",
+   "eps": 24,
+   "access": "免费",
+   "url": "https://www.bilibili.com/bangumi/play/ss26700",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep264141"
+  },
+  {
+   "sid": 34282,
+   "name": "航拍中国 第一季",
+   "tag": "人文·大型",
+   "cat": "nature",
+   "eps": 6,
+   "access": "限免",
+   "url": "https://www.bilibili.com/bangumi/play/ss34282",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep335910"
+  },
+  {
+   "sid": 43272,
+   "name": "航拍中国 第四季",
+   "tag": "人文·大型",
+   "cat": "nature",
+   "eps": 11,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss43272",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep1779625"
+  },
+  {
+   "sid": 20302,
+   "name": "地球脉动",
+   "tag": "自然·BBC",
+   "cat": "nature",
+   "eps": 11,
+   "access": "限免",
+   "url": "https://www.bilibili.com/bangumi/play/ss20302",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep121262"
+  },
+  {
+   "sid": 43768,
+   "name": "地球脉动 第二季",
+   "tag": "自然·BBC",
+   "cat": "nature",
+   "eps": 13,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss43768",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep701353"
+  },
+  {
+   "sid": 46178,
+   "name": "地球脉动 第三季",
+   "tag": "自然·BBC",
+   "cat": "nature",
+   "eps": 17,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss46178",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep780621"
+  },
+  {
+   "sid": 20490,
+   "name": "蓝色星球",
+   "tag": "海洋·BBC",
+   "cat": "nature",
+   "eps": 8,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss20490",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep119264"
+  },
+  {
+   "sid": 43870,
+   "name": "蓝色星球 第二季",
+   "tag": "海洋·BBC",
+   "cat": "nature",
+   "eps": 14,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss43870",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep703077"
+  },
+  {
+   "sid": 95645,
+   "name": "舌尖上的中国 4",
+   "tag": "美食·央视",
+   "cat": "food",
+   "eps": 7,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss95645",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep1661407"
+  },
+  {
+   "sid": 20868,
+   "name": "寻味顺德",
+   "tag": "美食·央视",
+   "cat": "food",
+   "eps": 3,
+   "access": "会员",
+   "url": "https://www.bilibili.com/bangumi/play/ss20868",
+   "ep_url": "https://www.bilibili.com/bangumi/play/ep121349"
+  }
+ ],
+ "custom": []
+}
